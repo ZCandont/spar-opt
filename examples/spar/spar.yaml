@@ -1,0 +1,56 @@
+# Example: minimum-mass wing spar (Cessna 177B-like) that must not buckle under +2.5 g lift.
+# SI units throughout (m, N, Pa, kg). Paths are relative to this file.
+
+# 1. Design variables (1-6), each with bounds. The names are what the model script uses.
+variables:
+  t_f: {lower: 0.00101, upper: 0.0075}   # flange thickness; Abaqus cannot build this solid <= 1.0 mm
+  t_w: {lower: 0.00101, upper: 0.0056}   # web thickness
+
+# 2. Goal: minimize mass subject to lambda_1 >= lambda_required (lambda = buckling load / applied load)
+lambda_required: 1.5
+
+# 3. Mass of a design [kg] as a numpy expression of the variables (pi available).
+#    Delete this line to be asked for one; leave it empty (null) to learn mass with a GP instead.
+#    Filleted I-section: L*(rho_f * 2 t_f b_f + rho_w*((h - 2 t_f) t_w + 4 r^2 (1 - pi/4))), b_f = 55 mm + t_w
+mass_formula: "4.8*(2810*2*t_f*(0.055 + t_w) + 2780*((0.1 - 2*t_f)*t_w + 4*0.01**2*(1 - pi/4)))"
+
+# 4. Abaqus
+abaqus:
+  command: abaqus          # or the full path, e.g. "C:/SIMULIA/Commands/abq2022.bat"
+  model: build_spar.py     # .py/.jnl script (design variables are predefined) or a .cae + 'apply' lines
+  apply: []                # .cae only: Python lines run after opening the model
+  mesh_size: 0.01          # TRAINING mesh [m]; the GP learns from these runs
+  num_eigen: 4             # modes requested; lambda_1 = first positive one
+  eigensolver: subspace    # subspace | lanczos (Lanczos is refused for this spar: distributing couplings)
+  num_cpus: 1              # cores per job (parallel license seats are often limited)
+
+# 5. Optimizer
+optimizer:
+  verify_mesh: 0.005       # VERIFY mesh [m]; the reported answer is always a verify-mesh FEA result
+  boundary_factor: 1.12    # B: training-mesh lambda must reach B * lambda_required. New part: start at 1.2
+  target_factor: 1.03      # T: verified lambda must land in [lambda_required, T * lambda_required]
+  max_rounds: 4            # rounds of (optimize -> verify -> recalibrate B)
+  max_runs: 15             # FEA budget per round
+  noise_floor: 0.01        # min GP noise in log(lambda), ~1 % mesh scatter
+  ei_tol_rel: 0.001        # stop when max expected saving < 0.1 % of the best mass ...
+  patience: 2              # ... for this many proposals in a row
+
+# 6. Model parameters: passed to the model script as P (anything the script needs)
+model_params:
+  element: C3D8I           # incompatible-mode solid (C3D8R showed spurious hourglass modes)
+  geometry:
+    span: 4.8              # root to tip [m]
+    depth: 0.100           # I-beam depth [m]
+    flange_outstand: 0.0175
+    fillet_radius: 0.010
+  materials:
+    flange: {name: Al 7075-T6, E: 71.7e+9, nu: 0.33, rho: 2810.0}
+    web:    {name: Al 2024-T3, E: 72.4e+9, nu: 0.33, rho: 2780.0}
+  load:
+    total_lift: 12396.5    # resultant [N] = 2.5 g x 4958.6 N
+    ellipse_center: 0.6    # elliptic lift centre, 0.6 m inboard of the root [m]
+    ellipse_semi_span: 5.4254
+  supports:
+    rib_positions: [0.054, 1.37, 2.06, 2.74, 3.43, 4.11]   # from the root [m]
+    rib_spring_stiffness: 1.0e+6                           # lateral spring per rib [N/m]
+    rib_coupling_radius: 0.06                              # [m]

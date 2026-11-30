@@ -1,0 +1,16 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+# personal notes (project checklist), kept local
+notes/
+# Abaqus run folders: keep only params.json / results.json
+runs/**/*
+!runs/**/
+!runs/**/params.json
+!runs/**/results.json
+*.odb
+*.cae
+*.lck
+abaqus.rpy*
